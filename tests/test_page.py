@@ -50,7 +50,7 @@ def test_finds_focal_tweet(x_page, name):
     focal = page.evaluate("id => window.__tweetcapture.findFocal(id)", IDS[name])
     assert focal is not None
     result = prepare(page, name)
-    assert result == {"ok": True, "count": 1, "focal": 0}
+    assert result == {"ok": True, "count": 1, "focal": 0, "translating": 0}
     assert kept_hrefs(page) == ["focal"]
 
 
@@ -79,7 +79,7 @@ def test_unknown_status_is_not_found(x_page):
 def test_mentions(x_page):
     page = x_page("elon")
     result = prepare(page, "elon", mentions=2)
-    assert result == {"ok": True, "count": 3, "focal": 0}
+    assert result == {"ok": True, "count": 3, "focal": 0, "translating": 0}
     hrefs = kept_hrefs(page)
     assert hrefs[0] == "focal" and all("/status/" in h for h in hrefs[1:])
     assert visible(page, "article") == 3
@@ -96,14 +96,14 @@ def test_mentions_more_than_available(x_page):
 def test_parent_tweets(x_page):
     page = x_page("parent")
     result = prepare(page, "parent", showParents=True)
-    assert result == {"ok": True, "count": 2, "focal": 1}
+    assert result == {"ok": True, "count": 2, "focal": 1, "translating": 0}
     assert kept_hrefs(page) == ["/AOC/status/1587647032457449473", "focal"]
 
 
 def test_parent_limit(x_page):
     page = x_page("parent")
     result = prepare(page, "parent", showParents=True, parentLimit=1, mentions=1)
-    assert result == {"ok": True, "count": 3, "focal": 1}
+    assert result == {"ok": True, "count": 3, "focal": 1, "translating": 0}
 
 
 def test_parents_not_shown_by_default(x_page):
@@ -267,3 +267,91 @@ def test_prepare_twice_is_stable(x_page):
     assert result["count"] == 1
     assert page.evaluate("() => document.querySelectorAll('[data-tc-keep]').length") == 1
     assert visible(page, "article", scope=None) == 1
+
+
+# Logged-in pages contain the viewer's account, so they are not saved as
+# fixtures; these tests add X's logged-in extras to a saved page instead.
+ADD_REPLY_BOX = """
+([id, composer]) => {
+  const article = window.__tweetcapture.findTweets(id).find(t => t.focal).article;
+  let top = article.querySelector('[role=group]');
+  while (top.parentElement !== article && top.parentElement.childElementCount === 1) top = top.parentElement;
+  const box = document.createElement('div');
+  box.innerHTML = composer
+    ? '<div><div></div><div data-composer="v2"><a href="/viewer"><img alt="@viewer"></a><button>Reply</button></div></div>'
+    : '<div><div></div><div><a href="/viewer"><img alt="@viewer"></a><div><span>Post your reply</span><button disabled>Reply</button></div></div></div>';
+  top.after(box);
+}
+"""
+
+
+@pytest.mark.parametrize("composer", [False, True])
+def test_logged_in_reply_box_hidden(x_page, composer):
+    page = x_page("elon")
+    page.evaluate(ADD_REPLY_BOX, [IDS["elon"], composer])
+    prepare(page, "elon")
+    assert visible(page, 'img[alt="@viewer"]') == 0
+    assert visible(page, "[data-engagement-action=like]") == 1
+    # X mounts the real composer later; it must stay hidden.
+    page.evaluate(ADD_REPLY_BOX, [IDS["elon"], not composer])
+    assert visible(page, 'img[alt="@viewer"]') == 0
+
+
+def test_logged_in_grok_button_hidden(x_page):
+    page = x_page("elon")
+    page.evaluate(
+        """() => { for (const g of document.querySelectorAll('[role=group]')) {
+          const b = document.createElement('button'); b.setAttribute('aria-label', 'Explain this post');
+          b.innerHTML = '<svg data-icon="icon-logo-grok"></svg>'; g.appendChild(b); } }"""
+    )
+    prepare(page, "elon", mentions=2)
+    assert visible(page, 'svg[data-icon="icon-logo-grok"]') == 0
+    assert visible(page, "[data-engagement-action=like]") == 3
+
+
+ADD_TRANSLATION = """
+id => {
+  const article = window.__tweetcapture.findTweets(id).find(t => t.focal).article;
+  const text = article.querySelector('[dir=auto][lang]');
+  const original = text.textContent;
+  text.removeAttribute('lang');
+  text.textContent = 'kuş özgür';
+  const block = document.createElement('div');
+  block.innerHTML = '<div><span><svg data-icon="icon-logo-grok"></svg></span><span>Translated from English</span>' +
+    '<button type="button"><span>Show original</span></button></div>' +
+    '<button aria-label="About auto-translation"><svg data-icon="icon-settings"></svg></button>';
+  text.before(block);
+  const rate = document.createElement('div');
+  rate.innerHTML = '<span role="status">Rate this translation:</span><button aria-label="good"><svg data-icon="icon-thumbs-up"></svg></button>';
+  text.after(rate);
+  block.querySelector('button[type=button]').addEventListener('click', () => {
+    text.setAttribute('lang', 'en');
+    text.textContent = original;
+    block.querySelector('span:nth-child(2)').textContent = '';
+    block.querySelector('button[type=button] span').textContent = 'Show translation';
+    rate.remove();
+  });
+}
+"""
+
+
+def test_logged_in_translation_shows_original(x_page):
+    page = x_page("elon")
+    page.evaluate(ADD_TRANSLATION, IDS["elon"])
+    assert prepare(page, "elon")["translating"] == 1  # clicked "Show original"
+    assert page.evaluate("() => !window.__tweetcapture.translating()")
+    assert prepare(page, "elon")["translating"] == 0
+    text = focal_text(page)
+    assert "the bird is freed" in text
+    assert "kuş" not in text and "Show translation" not in text
+    assert visible(page, 'svg[data-icon="icon-settings"]') == 0
+
+
+def test_logged_in_translation_kept(x_page):
+    page = x_page("elon")
+    page.evaluate(ADD_TRANSLATION, IDS["elon"])
+    assert prepare(page, "elon", keepTranslation=True)["translating"] == 0
+    text = focal_text(page)
+    assert "kuş özgür" in text and "Translated from English" in text
+    assert "Show original" not in text and "Rate this translation" not in text
+    assert visible(page, 'svg[data-icon="icon-settings"]') == 0

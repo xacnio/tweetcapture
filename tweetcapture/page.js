@@ -213,8 +213,12 @@
     const actions = [];
     if (h.share) actions.push('[data-engagement-action="share"]');
     if (h.bookmark) actions.push('[data-engagement-action="bookmark"]');
-    if (!actions.length) return;
-    for (const el of bar.querySelectorAll(actions.join(","))) hideCollapsing(el, bar);
+    if (actions.length) for (const el of bar.querySelectorAll(actions.join(","))) hideCollapsing(el, bar);
+    // Grok's "Explain this post" button (logged in).
+    for (const icon of bar.querySelectorAll('svg[data-icon*="grok"]')) {
+      const button = icon.closest("button");
+      if (button) hideCollapsing(button, bar);
+    }
   }
 
   function engagementBar(article) {
@@ -243,11 +247,82 @@
       if (box && box !== article && !box.querySelector("img[alt^=\"@\"], [data-post-avatar], [dir=auto], [dir=ltr]")) hide(box);
       else hide(b);
     }
-    // "Show translation" (Grok) rows.
+  }
+
+  // Grok translation blocks above the tweet text: "Show translation" or, when
+  // logged in and X auto-translated the text into the account's language (the
+  // text then has no lang attribute), "Translated from ... / Show original"
+  // with a settings button.
+  function translations(article) {
+    const found = [];
     for (const icon of article.querySelectorAll('svg[data-icon*="grok"]')) {
+      // Skip "Explain this post" in the header (a labelled button).
+      if (inQuote(icon, article) || icon.closest("button[aria-label]")) continue;
+      let block = icon;
+      while (block.parentElement && block.parentElement !== article && !block.parentElement.querySelector(":scope > [dir=auto]")) {
+        block = block.parentElement;
+      }
+      const text = block.parentElement && block.parentElement.querySelector(":scope > [dir=auto]");
+      const row = icon.closest("div");
+      const button = row && [...row.querySelectorAll("button")].find((b) => !b.hasAttribute("aria-label"));
+      found.push({ icon, block, row, button, translated: !!text && !text.hasAttribute("lang") });
+    }
+    return found;
+  }
+
+  // Switch auto-translated text back to the original. Returns true if a click
+  // was needed (X re-renders the text afterwards).
+  const clicked_ = new WeakMap();
+  function showOriginal(article) {
+    let clicked = false;
+    for (const t of translations(article)) {
+      if (!t.translated || !t.button) continue;
+      // X only handles the click a few seconds after the page loaded (earlier
+      // clicks do nothing); then the text switches at once. Retry until then.
+      const last = clicked_.get(article);
+      if (!last || performance.now() - last > 400) {
+        clicked_.set(article, performance.now());
+        t.button.click();
+      }
+      clicked = true;
+    }
+    return clicked;
+  }
+
+  function hideTranslationUI(article, keepTranslation) {
+    for (const t of translations(article)) {
+      if (t.translated && keepTranslation) {
+        // Keep "Translated from ...", drop "Show original" and the settings.
+        if (t.button) hide(t.button);
+        for (const b of t.block.querySelectorAll("button")) if (!t.row || !t.row.contains(b)) hide(b);
+      } else if (t.block !== article && !t.block.querySelector("[lang], [role=group], a[href]")) {
+        hide(t.block);
+      } else {
+        hide(t.icon.closest("button") || t.icon);
+      }
+    }
+  }
+
+  // Extras shown when logged in: the reply box under the action bar (with the
+  // viewer's own avatar; first a placeholder, later the real composer) and
+  // "rate this translation". Everything after the action bar is X's UI, and
+  // the isolation CSS keeps hiding it when it mounts late.
+  function hideViewerExtras(article, wrapper) {
+    const bar = engagementBar(article);
+    if (bar) {
+      const top = soleWrapper(bar, article);
+      top.setAttribute("data-tc-bar", "");
+      for (let n = top.nextElementSibling; n; n = n.nextElementSibling) hide(n);
+    }
+    // The composer mounts late, so the isolation CSS also hides it.
+    for (const composer of wrapper.querySelectorAll("[data-composer]")) {
+      const box = composer.parentElement;
+      hide(box && box !== wrapper && box !== article && !box.contains(article) ? box : composer);
+    }
+    for (const icon of article.querySelectorAll('svg[data-icon*="thumbs-up"]')) {
       if (inQuote(icon, article)) continue;
       const row = icon.closest("div");
-      if (row && row !== article && article.contains(row) && !row.querySelector("[lang], [role=group], a[href]")) hide(row);
+      if (row && row !== article && !row.querySelector("[dir=auto], [role=group], a[href]")) hide(row);
       else hide(icon.closest("button") || icon);
     }
   }
@@ -320,6 +395,7 @@
         body *:not([${CHAIN}]):not([${KEEP}]):not([${KEEP}] *) { display: none !important; }
         [${HIDE}] { display: none !important; }
         [data-tc-player] > :not(video):not([data-tc-poster]):not([data-tc-badge]) { display: none !important; }
+        [${KEEP}] :has(> [data-composer]), [${KEEP}] [data-tc-bar] ~ * { display: none !important; }
         [${CHAIN}] { position: static !important; transform: none !important; }
         html, body { overflow: visible !important; }
         * { caret-color: transparent !important; }
@@ -342,6 +418,18 @@
     }
   }
 
+  // Keeps clicking "Show original" on the selected tweets; true while one of
+  // them still shows X's automatic translation.
+  let lastOpts = null;
+  function translating() {
+    if (!lastOpts) return false;
+    let pending = false;
+    for (const t of select(findTweets(lastOpts.statusId), lastOpts).selected) {
+      if (showOriginal(t.article)) pending = true;
+    }
+    return pending;
+  }
+
   function prepare(opts) {
     for (const el of document.querySelectorAll(`[${KEEP}], [${CHAIN}]`)) {
       el.removeAttribute(KEEP);
@@ -353,14 +441,19 @@
       style.textContent = opts.css;
       document.head.appendChild(style);
     }
+    lastOpts = opts;
     const tweets = findTweets(opts.statusId);
     const { selected, focal } = select(tweets, opts);
     if (!selected.length) return { ok: false, error: "Tweet not found on the page" };
 
+    let translating = 0;
     selected.forEach((t, i) => {
       hideMedia(t.article, opts.hide || {});
       freezeVideos(t.article);
+      if (!opts.keepTranslation && showOriginal(t.article)) translating++;
       hideMenus(t.article);
+      hideTranslationUI(t.article, !!opts.keepTranslation);
+      hideViewerExtras(t.article, t.wrapper);
       hideActionButtons(t.article, opts.hide || {});
       hideThreadLines(t.article, i === 0, i === selected.length - 1);
       if (i === focal) applyFocalMode(t.article, opts.mode, opts.statusId);
@@ -376,7 +469,7 @@
 
     isolate(selected.map((t) => t.wrapper));
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    return { ok: true, count: selected.length, focal };
+    return { ok: true, count: selected.length, focal, translating };
   }
 
   // Bounding box (document coordinates) of the selected tweets.
@@ -434,5 +527,5 @@
     return main ? main.innerText.trim().slice(0, 300) : "";
   }
 
-  window.__tweetcapture = { findTweets, findFocal, prepare, bounds, waitForImages, frames, pageMessage };
+  window.__tweetcapture = { findTweets, findFocal, prepare, translating, bounds, waitForImages, frames, pageMessage };
 })();

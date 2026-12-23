@@ -313,10 +313,17 @@ class TweetCapture:
 
     async def _isolate(self, page, options):
         """Hide everything but the selected tweets and return their bounds."""
-        for attempt in range(3):
+        for attempt in range(4):
             result = await page.evaluate("opts => window.__tweetcapture.prepare(opts)", options)
             if not result.get("ok"):
                 raise TweetNotFoundError(result.get("error") or "Tweets not found")
+            if result.get("translating") and attempt < 3:
+                # "Show original" was clicked; prepare the re-rendered text.
+                try:
+                    await page.wait_for_function("() => !window.__tweetcapture.translating()", timeout=8_000, polling=100)
+                except PlaywrightError:
+                    pass
+                continue
             await page.evaluate("() => window.scrollTo(0, 0)")
             box = await page.evaluate("() => window.__tweetcapture.bounds()")
             if not box:
@@ -329,7 +336,7 @@ class TweetCapture:
             box = await page.evaluate("() => window.__tweetcapture.bounds()")
             if box and box["count"] == result["count"]:
                 # A video mounted after prepare() is frozen on the next round.
-                if not box["pending"] or attempt == 2:
+                if not box["pending"] or attempt == 3:
                     return result, box
                 continue
         raise TweetCaptureError("Tweet could not be isolated on the page (X may have changed its layout)")
