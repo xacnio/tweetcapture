@@ -290,14 +290,14 @@
           hide(info.row);
         }
       }
-    } else if (mode === 4) {
-      hideBar();
+    } else if (mode === 2 || mode === 4) {
+      if (mode === 4) hideBar();
       if (info) {
         info.views.forEach(hide);
         info.separators.forEach(hide);
       }
     }
-    // modes 2 and 3 keep everything: X merged the counts into the action bar.
+    // mode 3 keeps everything.
   }
 
   function applyOtherMode(article, mode) {

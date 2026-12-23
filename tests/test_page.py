@@ -117,7 +117,7 @@ def test_parents_not_shown_by_default(x_page):
     [
         (0, False, False, False),
         (1, True, False, True),
-        (2, True, True, True),
+        (2, True, True, False),
         (3, True, True, True),
         (4, False, True, False),
     ],
