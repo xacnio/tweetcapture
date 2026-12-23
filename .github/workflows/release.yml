@@ -4,16 +4,18 @@ name: Release
 # tweetcapture.__version__, e.g. "0.3.0"):
 #   1. builds the package and attaches tweet-capture-<version>.tar.gz to the release
 #   2. publishes it to PyPI (trusted publishing, environment "pypi")
-#   3. pushes the Docker image to Docker Hub for amd64 and arm64
-#      (secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN)
+#   3. pushes the Docker image for amd64 and arm64 to Docker Hub (secrets
+#      DOCKERHUB_USERNAME and DOCKERHUB_TOKEN) and to GitHub's container
+#      registry, ghcr.io (no secret needed)
 # Each step shows up under the repository's Deployments as the environments
-# "github-release", "pypi" and "docker-hub".
+# "github-release", "pypi", "docker-hub" and "ghcr".
 on:
   release:
     types: [published]
 
 env:
-  IMAGE: xacnio/tweetcapture
+  DOCKERHUB_IMAGE: xacnio/tweetcapture
+  GHCR_IMAGE: ghcr.io/xacnio/tweetcapture
 
 jobs:
   build:
@@ -82,6 +84,9 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -108,26 +113,49 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - name: Push
         run: |
-          tag="$IMAGE:${{ needs.build.outputs.version }}-${{ matrix.arch }}"
-          docker tag tweetcapture "$tag"
-          docker push "$tag"
+          for image in "$DOCKERHUB_IMAGE" "$GHCR_IMAGE"; do
+            tag="$image:${{ needs.build.outputs.version }}-${{ matrix.arch }}"
+            docker tag tweetcapture "$tag"
+            docker push "$tag"
+          done
 
   docker-manifest:
     needs: [build, docker]
+    strategy:
+      matrix:
+        include:
+          - environment: docker-hub
+            url: https://hub.docker.com/r/xacnio/tweetcapture/tags
+            registry: docker.io
+            image: xacnio/tweetcapture
+          - environment: ghcr
+            url: https://github.com/Xacnio/tweetcapture/pkgs/container/tweetcapture
+            registry: ghcr.io
+            image: ghcr.io/xacnio/tweetcapture
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     environment:
-      name: docker-hub
-      url: https://hub.docker.com/r/xacnio/tweetcapture/tags
+      name: ${{ matrix.environment }}
+      url: ${{ matrix.url }}
     steps:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ${{ matrix.registry }}
+          username: ${{ matrix.registry == 'ghcr.io' && github.actor || secrets.DOCKERHUB_USERNAME }}
+          password: ${{ matrix.registry == 'ghcr.io' && github.token || secrets.DOCKERHUB_TOKEN }}
       - name: Publish the multi-arch tags
         env:
+          IMAGE: ${{ matrix.image }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           docker buildx imagetools create \

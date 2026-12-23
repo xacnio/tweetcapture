@@ -1,5 +1,9 @@
 FROM ubuntu:26.04
 
+LABEL org.opencontainers.image.source="https://github.com/Xacnio/tweetcapture" \
+      org.opencontainers.image.description="Take clean screenshots of tweets (X posts)" \
+      org.opencontainers.image.licenses="MIT"
+
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
