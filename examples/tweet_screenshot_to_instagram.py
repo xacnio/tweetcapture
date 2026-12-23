@@ -4,8 +4,10 @@ from instagrapi import Client
 from instagrapi.types import StoryMention, StoryMedia, StoryLink, StoryHashtag, StorySticker
 from tweetcapture import TweetCapture
 import asyncio
-from PIL import Image
 import os
+import traceback
+
+from PIL import Image
 
 IG_USERNAME = "instagram-username-here"
 IG_PASSWORD = "instagram-password-here"
@@ -36,7 +38,7 @@ async def main():
     # Tweet Screenshot
     tweet = TweetCapture()
     try:
-        path = await tweet.screenshot("https://twitter.com/jack/status/20", "testig.png", mode=3, night_mode=2)
+        path = await tweet.screenshot("https://x.com/elonmusk/status/1585841080431321088", "testig.png", mode=3, night_mode=2)
     except Exception as error:
         traceback.print_exc()
         return

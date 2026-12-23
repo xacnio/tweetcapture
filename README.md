@@ -2,33 +2,95 @@
 
 Easily take screenshots of tweets/mentions and save them as image.
 
+TweetCapture opens the tweet in a headless Chromium ([Playwright](https://playwright.dev/python/)), hides everything except the tweet and saves it as an image. No chromedriver or Selenium needed.
+
+## Installation
+
+```
+pip install tweet-capture
+python -m playwright install chromium
+```
+
+On Linux, let Playwright install the system libraries and fonts too: `python -m playwright install --with-deps chromium`. On minimal images (Docker, servers) Playwright's driver also needs `libatomic1` (`apt install libatomic1`).
+
+Requires Python 3.9+.
+
 ## Command-Line Usage
 
 ```
-> pip install tweet-capture
-> tweetcapture https://twitter.com/jack/status/20
-> tweetcapture -h
+tweetcapture https://x.com/elonmusk/status/1585841080431321088
+tweetcapture -n 2 -m 0 -s 2 -o tweet.png https://x.com/elonmusk/status/1585841080431321088
+tweetcapture -o screenshots/ https://x.com/... https://x.com/...   # several tweets, one browser
+tweetcapture -h
 ```
 
-## Code Usage Examples
+| Option | |
+| --- | --- |
+| `-m`, `--mode` | What to show around the tweet (0-4, see [Modes](#modes)) |
+| `-n`, `--night-mode` | Theme: 0 light, 1 dim, 2 dark |
+| `-s`, `--scale` | Image scale (2.0 = retina quality) |
+| `-r`, `--radius` | Corner radius (0 = square corners) |
+| `-o`, `--output` | Output file (`.png`, `.jpg`, `.webp`), or a directory with several URLs |
+| `-sp`, `-spl` | Show parent tweets, limit their count |
+| `-sm N` | Show the first N mentions (replies) |
+| `-hp`, `-hv`, `-hg`, `-hq`, `-hlp`, `-ha` | Hide photos, videos, gifs, quotes, link previews, all media |
+| `-hs`, `-hb` | Hide the share / bookmark button |
+| `--lang`, `--timezone` | Language of X's interface, time zone of the timestamp |
+| `--cookies` | Cookies, e.g. `auth_token=...` (or the `AUTH_TOKEN` environment variable) |
+| `--proxy` | Proxy server (`http://host:port`, `socks5://host:port`) |
+| `--browser`, `--browser-channel` | Use another Chrome/Chromium binary, or an installed channel (`chrome`, `msedge`) |
+| `-t` | Maximum time to wait for media and threads (1-10 s) |
+| `--overwrite`, `--gui`, `-d` | Overwrite output, show the browser window, debug output |
+
+The exit code is non-zero when a screenshot fails.
+
+## Code Usage
+
+```python
+import asyncio
+from tweetcapture import TweetCapture
+
+async def main():
+    tweet = TweetCapture(mode=3, night_mode=2)
+    tweet.hide_media(photos=True)
+    path = await tweet.screenshot("https://x.com/elonmusk/status/1585841080431321088", "tweet.png", scale=2.0)
+
+    # Reuse one browser for many screenshots (they can run concurrently):
+    urls = ["https://x.com/elonmusk/status/1585841080431321088", "https://x.com/X/status/1722695941348569464"]
+    async with TweetCapture() as tweet:
+        await asyncio.gather(*(tweet.screenshot(url) for url in urls))
+
+asyncio.run(main())
+```
+
+Errors are raised as `TweetCaptureError` (`TweetNotFoundError` when the tweet is deleted, protected or needs login); both are `Exception` subclasses.
 
 - [Cli](tweetcapture/cli.py)
-- [Code Examples](tweetcapture/examples/)
+- [Code Examples](examples/)
 
-## Testing
-```
-> pip3 install opencv-python numpy
-> cd tweetcapture/tests/
-> python -m unittest
-```
+### Upgrading from 0.2.x
+
+The public API is unchanged: the `TweetCapture` constructor, `screenshot()` and every setter work as before. Changes:
+
+- Selenium/chromedriver were replaced by Playwright. Run `python -m playwright install chromium` once after upgrading.
+  `set_chromedriver_path()` and `--chromedriver` are accepted but ignored; use `set_browser_path()` / `--browser` to pick a binary.
+- Python 3.9+ is required (use `tweet-capture==0.2.5` on older versions).
+- X removed its "Dim" theme; `night_mode=1` is emulated on top of the dark theme.
+- X merged the counters into the action bar, so modes 2 and 3 now look the same.
+- `scale` renders at a higher device pixel ratio (sharper text) and `radius` is scaled with it.
+- New: several URLs on the command line, `hide_buttons(share=, bookmark=)`, `set_timezone()`, `set_proxy()`, `async with TweetCapture()`.
 
 ## Docker Usage
 ```
 docker run --rm -v $(pwd):/app xacnio/tweetcapture -h
-docker run --rm -v $(pwd):/app xacnio/tweetcapture https://twitter.com/jack/status/20
+docker run --rm -v $(pwd):/app xacnio/tweetcapture https://x.com/elonmusk/status/1585841080431321088
+docker run --rm -v $(pwd):/app --user $(id -u):$(id -g) -e TZ=Europe/Istanbul xacnio/tweetcapture https://x.com/elonmusk/status/1585841080431321088
 ```
 - *<font size="1">On Windows: Replace `$(pwd)` with `${PWD}`* (**Powershell**)
 - *On Windows: Replace `$(pwd)` with `%cd%`* (**Command Line**)</font>
+- `--user` keeps the files owned by you on Linux, `TZ` sets the time zone of the timestamp (UTC by default).
+
+Build it yourself with `docker build -t tweetcapture .`
 
 ## Modes
 
@@ -45,24 +107,25 @@ docker run --rm -v $(pwd):/app xacnio/tweetcapture https://twitter.com/jack/stat
 | #   |            |                                                      |
 | --- | ---------- | ---------------------------------------------------- |
 | 0   | Light mode | <img src="tweetcapture/assets/mode4.png" width="300"> |
-| 1   | Dark mode  | <img src="tweetcapture/assets/mode1.png" width="300"> |
-| 2   | Black mode | <img src="tweetcapture/assets/mode3.png" width="300"> |
+| 1   | Dim mode   | <img src="tweetcapture/assets/mode1.png" width="300"> |
+| 2   | Dark mode  | <img src="tweetcapture/assets/mode3.png" width="300"> |
 
 ## Show Mentions Example
-_If the tweet have a very many mentions, there may be problems because "show more" option not supported. The tool can show only first loaded mentions. You can limit mention count on screenshot by using -sc <count> argument_
+_Only the replies X loads first can be captured ("show more" is not supported). Limit the count with `-sm <count>`._
 ```
-tweetcapture -sm 3 https://twitter.com/Twitter/status/1445078208190291973
+tweetcapture -sm 3 https://x.com/elonmusk/status/1585841080431321088
 ```
-<details>
-    <summary>Image</summary>
-    <img src="https://i.imgur.com/IZ0GHl8.png" />
-</details>
 
 ## Show Parent Tweets Example
 ```
-tweetcapture -sp https://twitter.com/elonmusk/status/1587911540770222081
+tweetcapture -sp https://x.com/elonmusk/status/1587911540770222081
 ```
-<details>
-    <summary>Image</summary>
-    <img src="https://i.imgur.com/KrK9N8Y.png" />
-</details>
+
+## Testing
+```
+pip install -e ".[test]"
+python -m playwright install chromium
+pytest                              # offline tests on saved X pages (tests/fixtures)
+TWEETCAPTURE_LIVE=1 pytest -m live  # end-to-end tests against x.com
+python tests/fixtures/capture.py    # refresh the saved pages after X changes its layout
+```
