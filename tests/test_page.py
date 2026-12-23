@@ -355,3 +355,26 @@ def test_logged_in_translation_kept(x_page):
     assert "kuş özgür" in text and "Translated from English" in text
     assert "Show original" not in text and "Rate this translation" not in text
     assert visible(page, 'svg[data-icon="icon-settings"]') == 0
+
+
+def test_promoted_replies_are_skipped(x_page):
+    page = x_page("elon")
+    replies = page.evaluate(
+        "id => window.__tweetcapture.findTweets(id).filter(t => !t.focal).map(t => t.wrapper.getAttribute('data-href'))",
+        IDS["elon"],
+    )
+    # An ad looks like a reply without a timestamp link to its own status.
+    page.evaluate(
+        """id => {
+          const focal = window.__tweetcapture.findTweets(id).find(t => t.focal);
+          const reply = window.__tweetcapture.findTweets(id).find(t => !t.focal).wrapper;
+          const ad = reply.cloneNode(true);
+          ad.setAttribute('data-href', '/advertiser/status/123');
+          for (const a of ad.querySelectorAll('a[href*="/status/"]')) a.remove();
+          let box = reply; while (box.parentElement && !box.parentElement.contains(focal.wrapper)) box = box.parentElement;
+          box.before(ad.outerHTML ? Object.assign(document.createElement('div'), { innerHTML: ad.outerHTML }).firstChild : ad);
+        }""",
+        IDS["elon"],
+    )
+    prepare(page, "elon", mentions=1)
+    assert kept_hrefs(page) == ["focal", replies[0]]

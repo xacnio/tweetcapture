@@ -45,7 +45,13 @@
       if (article.parentElement && article.parentElement.closest("article")) continue;
       const wrapper = article.closest("[data-href]");
       if (wrapper) {
-        tweets.push({ article, wrapper, id: statusIdOf(wrapper.getAttribute("data-href")), focal: false });
+        const id = statusIdOf(wrapper.getAttribute("data-href"));
+        // Promoted tweets (ads between the replies) have no timestamp link to
+        // their own status.
+        const dated = [...article.querySelectorAll('a[href*="/status/"]')].some(
+          (a) => !inQuote(a, article) && statusIdOf(a.getAttribute("href")) === id
+        );
+        if (dated) tweets.push({ article, wrapper, id, focal: false });
         continue;
       }
       // The focal tweet is not wrapped in a link container; it holds plain
