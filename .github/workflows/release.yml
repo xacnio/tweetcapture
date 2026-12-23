@@ -77,6 +77,9 @@ jobs:
   docker:
     needs: build
     strategy:
+      # Both architectures push to the same packages; one failing must not
+      # cancel the other halfway through its push.
+      fail-fast: false
       matrix:
         include:
           - arch: amd64
@@ -123,7 +126,13 @@ jobs:
           for image in "$DOCKERHUB_IMAGE" "$GHCR_IMAGE"; do
             tag="$image:${{ needs.build.outputs.version }}-${{ matrix.arch }}"
             docker tag tweetcapture "$tag"
-            docker push "$tag"
+            # The first push of a new ghcr.io package can be refused while the
+            # other architecture's job is still creating it.
+            for try in 1 2 3; do
+              docker push "$tag" && break
+              [ "$try" = 3 ] && exit 1
+              sleep 15
+            done
           done
 
   docker-manifest:
