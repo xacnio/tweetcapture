@@ -45,7 +45,6 @@ jobs:
       - name: Live tests
         env:
           TWEETCAPTURE_LIVE: "1"
-          AUTH_TOKEN: ${{ secrets.AUTH_TOKEN }}
         run: pytest -q -m live --basetemp=live-results
       - name: Screenshots
         if: always()
