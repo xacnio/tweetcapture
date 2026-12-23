@@ -84,14 +84,25 @@ The public API is unchanged: the `TweetCapture` constructor, `screenshot()` and 
 - New: several URLs on the command line, `hide_buttons(share=, bookmark=)`, `set_timezone()`, `set_proxy()`, `async with TweetCapture()`.
 
 ## Docker Usage
+Screenshots are saved to the current directory.
+
+Linux / macOS:
+```bash
+docker run --rm -v "$(pwd):/app" --user "$(id -u):$(id -g)" xacnio/tweetcapture https://x.com/elonmusk/status/1585841080431321088
 ```
-docker run --rm -v $(pwd):/app xacnio/tweetcapture -h
-docker run --rm -v $(pwd):/app xacnio/tweetcapture https://x.com/elonmusk/status/1585841080431321088
-docker run --rm -v $(pwd):/app --user $(id -u):$(id -g) -e TZ=Europe/Istanbul xacnio/tweetcapture https://x.com/elonmusk/status/1585841080431321088
+
+Windows (PowerShell):
+```powershell
+docker run --rm -v "${PWD}:/app" xacnio/tweetcapture https://x.com/elonmusk/status/1585841080431321088
 ```
-- *<font size="1">On Windows: Replace `$(pwd)` with `${PWD}`* (**Powershell**)
-- *On Windows: Replace `$(pwd)` with `%cd%`* (**Command Line**)</font>
-- `--user` keeps the files owned by you on Linux, `TZ` sets the time zone of the timestamp (UTC by default).
+
+Windows (Command Prompt):
+```bat
+docker run --rm -v "%cd%:/app" xacnio/tweetcapture https://x.com/elonmusk/status/1585841080431321088
+```
+
+- Every option works the same way, e.g. add `-h` for help or `-n 2 -s 2` after the image name.
+- `--user` keeps the files owned by you on Linux. Add `-e TZ=Europe/Istanbul` to set the time zone of the timestamp (UTC by default).
 
 Build it yourself with `docker build -t tweetcapture .`
 
