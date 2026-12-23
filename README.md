@@ -2,7 +2,7 @@
 
 Easily take screenshots of tweets/mentions and save them as image.
 
-TweetCapture opens the tweet in a headless Chromium ([Playwright](https://playwright.dev/python/)), hides everything except the tweet and saves it as an image. No chromedriver or Selenium needed.
+TweetCapture opens the tweet in a headless Chromium ([Playwright](https://playwright.dev/python/)), hides everything except the tweet and saves it as an image (PNG, JPG or WebP). Works on Windows, macOS, Linux and Docker. See [Releases](https://github.com/Xacnio/tweetcapture/releases) for what's new.
 
 ## Installation
 
@@ -13,7 +13,7 @@ python -m playwright install chromium
 
 On Linux, let Playwright install the system libraries and fonts too: `python -m playwright install --with-deps chromium`. On minimal images (Docker, servers) Playwright's driver also needs `libatomic1` (`apt install libatomic1`).
 
-Requires Python 3.9+.
+Requires Python 3.10 or newer.
 
 ## Command-Line Usage
 
@@ -67,16 +67,16 @@ asyncio.run(main())
 
 Errors are raised as `TweetCaptureError` (`TweetNotFoundError` when the tweet is deleted, protected or needs login); both are `Exception` subclasses.
 
-- [Cli](tweetcapture/cli.py)
-- [Code Examples](examples/)
+- [Cli](https://github.com/Xacnio/tweetcapture/blob/main/tweetcapture/cli.py)
+- [Code Examples](https://github.com/Xacnio/tweetcapture/tree/main/examples)
 
 ### Upgrading from 0.2.x
 
 The public API is unchanged: the `TweetCapture` constructor, `screenshot()` and every setter work as before. Changes:
 
-- Selenium/chromedriver were replaced by Playwright. Run `python -m playwright install chromium` once after upgrading.
+- Run `python -m playwright install chromium` once after upgrading (the browser is no longer driven through chromedriver).
   `set_chromedriver_path()` and `--chromedriver` are accepted but ignored; use `set_browser_path()` / `--browser` to pick a binary.
-- Python 3.9+ is required (use `tweet-capture==0.2.5` on older versions).
+- Python 3.10+ is required (older Pythons keep installing `tweet-capture==0.2.5`).
 - X removed its "Dim" theme; `night_mode=1` is emulated on top of the dark theme.
 - X merged the counters into the action bar; mode 2 hides the view count, mode 3 shows it.
 - X added a share button to the action bar. It is hidden by default like before; show it with `hide_buttons(share=False)` / `-ss`.
@@ -112,19 +112,19 @@ Build it yourself with `docker build -t tweetcapture .`
 
 | #   |                                                   |                                                      |
 | --- | ------------------------------------------------- | ---------------------------------------------------- |
-| 0   | Hide everything outside tweet content and author. | <img src="tweetcapture/assets/mode0.png" width="300"> |
-| 1   | Show retweet/like counts.                         | <img src="tweetcapture/assets/mode1.png" width="300"> |
-| 2   | Show retweet/like counts and timestamp (no views). | <img src="tweetcapture/assets/mode2.png" width="300"> |
-| 3   | Show everything (with views).                     | <img src="tweetcapture/assets/mode3.png" width="300"> |
-| 4   | Show timestamp.                                   | <img src="tweetcapture/assets/mode4.png" width="300"> |
+| 0   | Hide everything outside tweet content and author. | <img src="https://raw.githubusercontent.com/Xacnio/tweetcapture/main/tweetcapture/assets/mode0.png" width="300"> |
+| 1   | Show retweet/like counts.                         | <img src="https://raw.githubusercontent.com/Xacnio/tweetcapture/main/tweetcapture/assets/mode1.png" width="300"> |
+| 2   | Show retweet/like counts and timestamp (no views). | <img src="https://raw.githubusercontent.com/Xacnio/tweetcapture/main/tweetcapture/assets/mode2.png" width="300"> |
+| 3   | Show everything (with views).                     | <img src="https://raw.githubusercontent.com/Xacnio/tweetcapture/main/tweetcapture/assets/mode3.png" width="300"> |
+| 4   | Show timestamp.                                   | <img src="https://raw.githubusercontent.com/Xacnio/tweetcapture/main/tweetcapture/assets/mode4.png" width="300"> |
 
 ## Night Modes
 
 | #   |            |                                                      |
 | --- | ---------- | ---------------------------------------------------- |
-| 0   | Light mode | <img src="tweetcapture/assets/mode4.png" width="300"> |
-| 1   | Dim mode   | <img src="tweetcapture/assets/mode1.png" width="300"> |
-| 2   | Dark mode  | <img src="tweetcapture/assets/mode3.png" width="300"> |
+| 0   | Light mode | <img src="https://raw.githubusercontent.com/Xacnio/tweetcapture/main/tweetcapture/assets/mode4.png" width="300"> |
+| 1   | Dim mode   | <img src="https://raw.githubusercontent.com/Xacnio/tweetcapture/main/tweetcapture/assets/mode1.png" width="300"> |
+| 2   | Dark mode  | <img src="https://raw.githubusercontent.com/Xacnio/tweetcapture/main/tweetcapture/assets/mode3.png" width="300"> |
 
 ## Show Mentions Example
 _Only the replies X loads first can be captured ("show more" is not supported). Limit the count with `-sm <count>`._
