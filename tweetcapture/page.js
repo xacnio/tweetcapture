@@ -1,0 +1,387 @@
+// Page-side logic for TweetCapture.
+//
+// Injected into every page as an init script. It deliberately avoids X's
+// generated class names (they change with every redesign) and relies on
+// semantic markers instead: <article>, data-href, role, aria-*, data-slot,
+// data-engagement-action and status links.
+(() => {
+  if (window.__tweetcapture) return;
+
+  const KEEP = "data-tc-keep";
+  const CHAIN = "data-tc-chain";
+  const HIDE = "data-tc-hide";
+  const STYLE_ID = "tweetcapture-style";
+
+  const QUOTE = '[data-slot="embedded-tweet-frame"]';
+  // Elements that mark a distinct piece of tweet content. Used to decide how
+  // far up the tree a hidden media element can be collapsed.
+  const MARKERS = [
+    "[role=group]",
+    "[role=list]",
+    "[dir=auto]",
+    QUOTE,
+    "video",
+    'a[href*="/photo/"]',
+    "a[target=_blank]",
+  ].join(",");
+
+  const statusIdOf = (href) => {
+    const m = /\/status(?:es)?\/(\d+)/.exec(href || "");
+    return m ? m[1] : null;
+  };
+
+  const hide = (el) => el && el.setAttribute(HIDE, "");
+  const isHidden = (el) => !!el.closest(`[${HIDE}]`);
+  const inQuote = (el, article) => {
+    const q = el.closest(QUOTE);
+    return !!q && article.contains(q);
+  };
+
+  // Top-level tweets on the page in document order (quoted tweets excluded).
+  function findTweets(statusId) {
+    const tweets = [];
+    for (const article of document.querySelectorAll("article")) {
+      if (article.closest(QUOTE)) continue;
+      if (article.parentElement && article.parentElement.closest("article")) continue;
+      const wrapper = article.closest("[data-href]");
+      if (wrapper) {
+        tweets.push({ article, wrapper, id: statusIdOf(wrapper.getAttribute("data-href")), focal: false });
+        continue;
+      }
+      // The focal tweet is not wrapped in a link container; it holds plain
+      // links to its own status URL (timestamp, views).
+      const own = [...article.querySelectorAll('a[href*="/status/"]')].some(
+        (a) => !inQuote(a, article) && statusIdOf(a.getAttribute("href")) === statusId
+      );
+      tweets.push({
+        article,
+        wrapper: article.parentElement || article,
+        id: own ? statusId : null,
+        focal: own,
+      });
+    }
+    // Only one focal tweet: the first one that links to the requested status.
+    let seen = false;
+    for (const t of tweets) {
+      if (t.focal && seen) t.focal = false;
+      if (t.focal) seen = true;
+    }
+    return tweets;
+  }
+
+  function findFocal(statusId) {
+    const tweets = findTweets(statusId);
+    const i = tweets.findIndex((t) => t.focal);
+    return i === -1 ? null : { index: i, count: tweets.length };
+  }
+
+  function select(tweets, opts) {
+    const focal = tweets.findIndex((t) => t.focal);
+    if (focal === -1) return { selected: [], focal: -1 };
+    let start = focal;
+    if (opts.showParents) {
+      start = 0;
+      if (opts.parentLimit > 0) start = Math.max(0, focal - opts.parentLimit);
+    }
+    let end = focal + 1;
+    if (opts.mentions > 0) end = Math.min(tweets.length, focal + 1 + opts.mentions);
+    return { selected: tweets.slice(start, end), focal: focal - start };
+  }
+
+  // Climb from el while the parent holds no other visible content marker.
+  function contentItem(el, article) {
+    let cur = el;
+    while (cur.parentElement && cur.parentElement !== article) {
+      const p = cur.parentElement;
+      const foreign = [...p.querySelectorAll(MARKERS)].some(
+        (m) => !cur.contains(m) && !m.contains(cur) && !isHidden(m)
+      );
+      if (foreign) break;
+      cur = p;
+    }
+    return cur;
+  }
+
+  const isGif = (video) => {
+    if ((video.getAttribute("poster") || "").includes("/tweet_video_thumb/")) return true;
+    const box = video.parentElement && video.parentElement.parentElement;
+    return !!box && [...box.querySelectorAll("div,span")].some((e) => e.childElementCount === 0 && e.textContent.trim() === "GIF");
+  };
+
+  function hideMedia(article, h) {
+    if (h.linkPreviews) {
+      for (const a of article.querySelectorAll("a[target=_blank]")) {
+        if (isHidden(a)) continue;
+        // Links inside the tweet text are not previews.
+        if (a.parentElement && a.parentElement.closest("[dir=auto]")) continue;
+        hide(contentItem(a, article));
+      }
+    }
+    if (h.quotes) {
+      for (const q of article.querySelectorAll(QUOTE)) {
+        if (!isHidden(q)) hide(contentItem(q, article));
+      }
+    }
+    for (const v of article.querySelectorAll("video")) {
+      if (isHidden(v)) continue;
+      const gif = isGif(v);
+      if ((gif && h.gifs) || (!gif && h.videos)) hide(contentItem(v, article));
+    }
+    if (h.photos) {
+      for (const a of article.querySelectorAll('a[href*="/photo/"]')) {
+        if (!isHidden(a)) hide(contentItem(a, article));
+      }
+    }
+  }
+
+  // X's player may not be able to play the stream (proprietary codecs are
+  // missing in open-source Chromium builds) and a playing video makes the
+  // screenshot non-deterministic, so show the poster frame instead.
+  function freezeVideos(article) {
+    for (const v of article.querySelectorAll("video")) {
+      if (isHidden(v) || v.hasAttribute("data-tc-frozen")) continue;
+      v.setAttribute("data-tc-frozen", "");
+      const gif = isGif(v);
+      try {
+        v.autoplay = false;
+        v.muted = true;
+        v.pause();
+      } catch (e) {}
+      const box = v.parentElement;
+      if (!box) continue;
+      // Player overlays (spinner, play/pause, gradients) would show a random
+      // state; the CSS rule on data-tc-player also hides overlays added later.
+      box.setAttribute("data-tc-player", "");
+      const poster = v.getAttribute("poster");
+      if (poster) {
+        const img = document.createElement("img");
+        img.setAttribute("data-tc-poster", "");
+        img.src = poster;
+        img.alt = "";
+        img.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;";
+        box.appendChild(img);
+      }
+      if (gif) {
+        const badge = document.createElement("div");
+        badge.setAttribute("data-tc-badge", "");
+        badge.textContent = "GIF";
+        badge.style.cssText =
+          "position:absolute;left:12px;bottom:12px;padding:0 6px;height:24px;display:flex;align-items:center;" +
+          "border-radius:4px;background:rgba(0,0,0,0.8);color:#fff;font-weight:700;font-size:13px;line-height:1;pointer-events:none;";
+        box.appendChild(badge);
+      }
+    }
+  }
+
+  // Hide el and every ancestor (below stop) left without visible children.
+  function hideCollapsing(el, stop) {
+    hide(el);
+    let p = el.parentElement;
+    while (p && p !== stop && stop.contains(p) && [...p.children].every((c) => c.hasAttribute(HIDE))) {
+      hide(p);
+      p = p.parentElement;
+    }
+  }
+
+  // Optionally drop the share/bookmark buttons from the action bar.
+  function hideActionButtons(article, h) {
+    const bar = engagementBar(article);
+    if (!bar) return;
+    const actions = [];
+    if (h.share) actions.push('[data-engagement-action="share"]');
+    if (h.bookmark) actions.push('[data-engagement-action="bookmark"]');
+    if (!actions.length) return;
+    for (const el of bar.querySelectorAll(actions.join(","))) hideCollapsing(el, bar);
+  }
+
+  function engagementBar(article) {
+    for (const g of article.querySelectorAll("[role=group]")) {
+      if (inQuote(g, article)) continue;
+      if (g.querySelector("[data-engagement-action]")) return g;
+    }
+    return null;
+  }
+
+  // Collapse to the outermost ancestor that only wraps el (keeps margins out).
+  function soleWrapper(el, article) {
+    let cur = el;
+    while (cur.parentElement && cur.parentElement !== article && cur.parentElement.childElementCount === 1) {
+      cur = cur.parentElement;
+    }
+    return cur;
+  }
+
+  function hideMenus(article) {
+    for (const b of article.querySelectorAll("button[aria-haspopup=menu]")) {
+      if (inQuote(b, article) || b.closest("[role=group]")) continue;
+      const box = b.parentElement;
+      // The "more" button sits in its own container on the right of the header,
+      // together with extras such as subscribe/follow buttons when logged in.
+      if (box && box !== article && !box.querySelector("img[alt^=\"@\"], [data-post-avatar], [dir=auto], [dir=ltr]")) hide(box);
+      else hide(b);
+    }
+    // "Show translation" (Grok) rows.
+    for (const icon of article.querySelectorAll('svg[data-icon*="grok"]')) {
+      if (inQuote(icon, article)) continue;
+      const row = icon.closest("div");
+      if (row && row !== article && article.contains(row) && !row.querySelector("[lang], [role=group], a[href]")) hide(row);
+      else hide(icon.closest("button") || icon);
+    }
+  }
+
+  // Timestamp/views row of the focal tweet.
+  function infoRow(article, statusId) {
+    const links = [...article.querySelectorAll('a[href*="/status/"]')].filter(
+      (a) =>
+        !inQuote(a, article) &&
+        !a.hasAttribute("aria-hidden") &&
+        !a.closest("[role=group]") &&
+        statusIdOf(a.getAttribute("href")) === statusId &&
+        !/\/(photo|video|analytics|quotes|retweets|likes)\b/.test(a.getAttribute("href"))
+    );
+    if (!links.length) return null;
+    const time = links[0];
+    let row = time.parentElement;
+    while (row && row !== article && !row.contains(links[links.length - 1])) row = row.parentElement;
+    while (row && row !== article && row.tagName !== "DIV") row = row.parentElement;
+    if (!row || row === article) return null;
+    const views = links.slice(1).filter((a) => row.contains(a));
+    const timeBox = time.parentElement && time.parentElement !== row ? time.parentElement : time;
+    const separators = [...row.children].filter((c) => c.getAttribute("aria-hidden") === "true");
+    return { row, time: timeBox, views, separators };
+  }
+
+  function applyFocalMode(article, mode, statusId) {
+    const bar = engagementBar(article);
+    const info = infoRow(article, statusId);
+    const hideBar = () => bar && hide(soleWrapper(bar, article));
+    if (mode === 0) {
+      hideBar();
+      if (info) hide(info.row);
+    } else if (mode === 1) {
+      if (info) {
+        if (info.views.length) {
+          hide(info.time);
+          info.separators.forEach(hide);
+        } else {
+          hide(info.row);
+        }
+      }
+    } else if (mode === 4) {
+      hideBar();
+      if (info) {
+        info.views.forEach(hide);
+        info.separators.forEach(hide);
+      }
+    }
+    // modes 2 and 3 keep everything: X merged the counts into the action bar.
+  }
+
+  function applyOtherMode(article, mode) {
+    if (mode === 0) {
+      const bar = engagementBar(article);
+      if (bar) hide(soleWrapper(bar, article));
+    }
+  }
+
+  // Hide everything on the page except the selected tweets.
+  function isolate(wrappers) {
+    for (const w of wrappers) {
+      w.setAttribute(KEEP, "");
+      for (let p = w.parentElement; p && p !== document.documentElement; p = p.parentElement) p.setAttribute(CHAIN, "");
+    }
+    if (!document.getElementById(STYLE_ID)) {
+      const style = document.createElement("style");
+      style.id = STYLE_ID;
+      style.textContent = `
+        body *:not([${CHAIN}]):not([${KEEP}]):not([${KEEP}] *) { display: none !important; }
+        [${HIDE}] { display: none !important; }
+        [data-tc-player] > :not(video):not([data-tc-poster]):not([data-tc-badge]) { display: none !important; }
+        [${CHAIN}] { position: static !important; transform: none !important; }
+        html, body { overflow: visible !important; }
+        * { caret-color: transparent !important; }
+      `;
+      document.head.appendChild(style);
+    }
+  }
+
+  function prepare(opts) {
+    for (const el of document.querySelectorAll(`[${KEEP}], [${CHAIN}]`)) {
+      el.removeAttribute(KEEP);
+      el.removeAttribute(CHAIN);
+    }
+    if (opts.css && !document.getElementById(STYLE_ID + "-extra")) {
+      const style = document.createElement("style");
+      style.id = STYLE_ID + "-extra";
+      style.textContent = opts.css;
+      document.head.appendChild(style);
+    }
+    const tweets = findTweets(opts.statusId);
+    const { selected, focal } = select(tweets, opts);
+    if (!selected.length) return { ok: false, error: "Tweet not found on the page" };
+
+    selected.forEach((t, i) => {
+      hideMedia(t.article, opts.hide || {});
+      freezeVideos(t.article);
+      hideMenus(t.article);
+      hideActionButtons(t.article, opts.hide || {});
+      if (i === focal) applyFocalMode(t.article, opts.mode, opts.statusId);
+      else applyOtherMode(t.article, opts.mode);
+    });
+
+    // Remove the divider under the last tweet and the hover/focus styling.
+    for (const t of selected) {
+      t.wrapper.style.setProperty("outline", "none", "important");
+      t.wrapper.style.setProperty("background-color", "transparent", "important");
+    }
+    selected[selected.length - 1].wrapper.style.setProperty("border-bottom-width", "0", "important");
+
+    isolate(selected.map((t) => t.wrapper));
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    return { ok: true, count: selected.length, focal };
+  }
+
+  // Bounding box (document coordinates) of the selected tweets.
+  function bounds() {
+    const els = [...document.querySelectorAll(`[${KEEP}]`)];
+    if (!els.length) return null;
+    let top = Infinity, left = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      top = Math.min(top, r.top);
+      left = Math.min(left, r.left);
+      right = Math.max(right, r.right);
+      bottom = Math.max(bottom, r.bottom);
+    }
+    if (!isFinite(top)) return null;
+    return { x: left + scrollX, y: top + scrollY, width: right - left, height: bottom - top, count: els.length };
+  }
+
+  // Resolve once every visible image of the selected tweets has loaded.
+  async function waitForImages(timeoutMs) {
+    const imgs = [...document.querySelectorAll(`[${KEEP}] img`)].filter((img) => !isHidden(img));
+    for (const img of imgs) {
+      if (img.loading === "lazy") img.loading = "eager";
+    }
+    const one = (img) =>
+      img.complete && img.naturalWidth
+        ? Promise.resolve()
+        : new Promise((res) => {
+            img.addEventListener("load", res, { once: true });
+            img.addEventListener("error", res, { once: true });
+          });
+    const timer = new Promise((res) => setTimeout(res, timeoutMs));
+    await Promise.race([Promise.all(imgs.map(one)), timer]);
+    if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, timer]);
+    return imgs.filter((img) => !(img.complete && img.naturalWidth)).length;
+  }
+
+  // Text of the page's main area, used to explain why a tweet was not found.
+  function pageMessage() {
+    const main = document.querySelector("main") || document.body;
+    return main ? main.innerText.trim().slice(0, 300) : "";
+  }
+
+  window.__tweetcapture = { findTweets, findFocal, prepare, bounds, waitForImages, pageMessage };
+})();
