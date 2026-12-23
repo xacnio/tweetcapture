@@ -1,19 +1,32 @@
-FROM python:3.11.5-alpine
+FROM ubuntu:24.04
 
-RUN apk add --update --update-cache\
-    chromium \
-    chromium-chromedriver
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    VIRTUAL_ENV=/opt/venv \
+    PATH=/opt/venv/bin:$PATH \
+    HOME=/tmp
 
-WORKDIR /opt
+WORKDIR /opt/tweetcapture
 
-COPY requirements.txt /opt/requirements.txt
+# Chromium (headless shell) with its system libraries. --with-deps also
+# installs the fonts for non-Latin scripts (Arabic, Devanagari, Tamil,
+# CJK, ...) and emoji. libatomic1 is needed by Playwright's driver.
+COPY requirements.txt .
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-venv libatomic1 tzdata \
+    && python3 -m venv /opt/venv \
+    && pip install -r requirements.txt \
+    && playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/* \
+    && chmod -R a+rX /ms-playwright
 
-RUN pip install -r requirements.txt
-
-COPY . /opt
-
-RUN pip install --no-deps .
+COPY . .
+RUN pip install --no-deps . && cd / && rm -rf /opt/tweetcapture
 
 WORKDIR /app
 
-ENTRYPOINT  ["tweetcapture", "--chromedriver", "/usr/bin/chromedriver"]
+ENTRYPOINT ["tweetcapture"]
