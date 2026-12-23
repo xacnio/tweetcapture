@@ -102,6 +102,7 @@ Windows (Command Prompt):
 docker run --rm -v "%cd%:/app" xacnio/tweetcapture https://x.com/elonmusk/status/1585841080431321088
 ```
 
+- The image is also on GitHub's registry: use `ghcr.io/xacnio/tweetcapture` instead of `xacnio/tweetcapture` in the commands above.
 - Every option works the same way, e.g. add `-h` for help or `-n 2 -s 2` after the image name.
 - Pass several URLs to one `docker run`: they share one browser and are captured in parallel, which is much faster than starting a container per tweet.
 - `--user` keeps the files owned by you on Linux. Add `-e TZ=Europe/Istanbul` to set the time zone of the timestamp (UTC by default).
