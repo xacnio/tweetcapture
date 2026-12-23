@@ -328,6 +328,20 @@
     }
   }
 
+  // Thread connector lines drawn above/below the avatar. The first and last
+  // selected tweets would otherwise point at tweets that are not captured.
+  function hideThreadLines(article, above, below) {
+    const avatar = article.querySelector("[data-post-avatar]");
+    if (!avatar) return;
+    const ar = avatar.getBoundingClientRect();
+    for (const el of article.querySelectorAll("[aria-hidden=true]")) {
+      if (el.childElementCount || getComputedStyle(el).position !== "absolute") continue;
+      const r = el.getBoundingClientRect();
+      if (!r.height || r.width > 4 || r.right < ar.left || r.left > ar.right) continue;
+      if ((above && r.bottom <= ar.top + 1) || (below && r.top >= ar.bottom - 1)) hide(el);
+    }
+  }
+
   function prepare(opts) {
     for (const el of document.querySelectorAll(`[${KEEP}], [${CHAIN}]`)) {
       el.removeAttribute(KEEP);
@@ -348,6 +362,7 @@
       freezeVideos(t.article);
       hideMenus(t.article);
       hideActionButtons(t.article, opts.hide || {});
+      hideThreadLines(t.article, i === 0, i === selected.length - 1);
       if (i === focal) applyFocalMode(t.article, opts.mode, opts.statusId);
       else applyOtherMode(t.article, opts.mode);
     });
