@@ -108,6 +108,24 @@
     return !!box && [...box.querySelectorAll("div,span")].some((e) => e.childElementCount === 0 && e.textContent.trim() === "GIF");
   };
 
+  // Before the player hydrates, a video is only a thumbnail <img> in the box
+  // that will later hold the <video>.
+  const VIDEO_THUMB = /\/(ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)\//;
+  const videoThumbs = (article) =>
+    [...article.querySelectorAll("img")].filter(
+      (img) => VIDEO_THUMB.test(img.getAttribute("src") || "") && !img.closest("[data-tc-player]") && !isHidden(img)
+    );
+
+  function gifBadge() {
+    const badge = document.createElement("div");
+    badge.setAttribute("data-tc-badge", "");
+    badge.textContent = "GIF";
+    badge.style.cssText =
+      "position:absolute;left:12px;bottom:12px;padding:0 6px;height:24px;display:flex;align-items:center;" +
+      "border-radius:4px;background:rgba(0,0,0,0.8);color:#fff;font-weight:700;font-size:13px;line-height:1;pointer-events:none;";
+    return badge;
+  }
+
   function hideMedia(article, h) {
     if (h.linkPreviews) {
       for (const a of article.querySelectorAll("a[target=_blank]")) {
@@ -126,6 +144,10 @@
       if (isHidden(v)) continue;
       const gif = isGif(v);
       if ((gif && h.gifs) || (!gif && h.videos)) hide(contentItem(v, article));
+    }
+    for (const img of videoThumbs(article)) {
+      const gif = img.getAttribute("src").includes("/tweet_video_thumb/");
+      if ((gif && h.gifs) || (!gif && h.videos)) hide(contentItem(img, article));
     }
     if (h.photos) {
       for (const a of article.querySelectorAll('a[href*="/photo/"]')) {
@@ -161,15 +183,16 @@
         img.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;";
         box.appendChild(img);
       }
-      if (gif) {
-        const badge = document.createElement("div");
-        badge.setAttribute("data-tc-badge", "");
-        badge.textContent = "GIF";
-        badge.style.cssText =
-          "position:absolute;left:12px;bottom:12px;padding:0 6px;height:24px;display:flex;align-items:center;" +
-          "border-radius:4px;background:rgba(0,0,0,0.8);color:#fff;font-weight:700;font-size:13px;line-height:1;pointer-events:none;";
-        box.appendChild(badge);
-      }
+      if (gif && !box.querySelector(":scope > [data-tc-badge]")) box.appendChild(gifBadge());
+    }
+    // Not hydrated yet: mark the thumbnail's box now, so the player overlays
+    // (play button, duration) that replace it later stay hidden.
+    for (const img of videoThumbs(article)) {
+      const box = img.parentElement;
+      if (!box) continue;
+      box.setAttribute("data-tc-player", "");
+      img.setAttribute("data-tc-poster", "");
+      if (img.getAttribute("src").includes("/tweet_video_thumb/")) box.appendChild(gifBadge());
     }
   }
 
