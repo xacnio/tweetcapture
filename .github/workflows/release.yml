@@ -1,23 +1,32 @@
 name: Release
 
-# Builds the package when a release is published and attaches the source
-# archive (tweet-capture-<version>.tar.gz) to it, like the earlier releases.
+# Runs when a GitHub release is published (its tag must equal
+# tweetcapture.__version__, e.g. "0.3.0"):
+#   1. builds the package and attaches tweet-capture-<version>.tar.gz to the release
+#   2. publishes it to PyPI (trusted publishing, environment "pypi")
+#   3. pushes the Docker image to Docker Hub for amd64 and arm64
+#      (secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN)
 on:
   release:
     types: [published]
 
-permissions:
-  contents: write
+env:
+  IMAGE: xacnio/tweetcapture
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
       - name: Check version
+        id: version
         run: |
           version=$(python -c "import re; print(re.search(r'__version__ = \"(.+?)\"', open('tweetcapture/__init__.py').read())[1])")
           tag="${GITHUB_REF_NAME#v}"
@@ -25,14 +34,95 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match tweetcapture.__version__ ($version)"
             exit 1
           fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build
         run: |
           python -m pip install --upgrade pip build twine
-          python -m build --sdist
+          python -m build
           python -m twine check dist/*
-          mv "dist/tweet_capture-$VERSION.tar.gz" "dist/tweet-capture-$VERSION.tar.gz"
-      - name: Upload to the release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Attach the source archive to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" "dist/tweet-capture-$VERSION.tar.gz" --clobber
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cp "dist/tweet_capture-$VERSION.tar.gz" "tweet-capture-$VERSION.tar.gz"
+          gh release upload "$GITHUB_REF_NAME" "tweet-capture-$VERSION.tar.gz" --clobber
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/tweet-capture/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  docker:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t tweetcapture .
+      - name: Smoke test
+        # Starts the bundled Chromium and renders a page with non-Latin text,
+        # without depending on x.com being reachable from the runner.
+        run: |
+          docker run --rm tweetcapture --version
+          docker run --rm --entrypoint python tweetcapture -c "
+          import asyncio
+          from playwright.async_api import async_playwright
+          async def main():
+              async with async_playwright() as p:
+                  browser = await p.chromium.launch()
+                  page = await browser.new_page()
+                  await page.set_content('<p>Hello مرحبا नमस्ते こんにちは 😀</p>')
+                  assert len(await page.screenshot()) > 1000
+                  await browser.close()
+          asyncio.run(main())
+          print('chromium ok')
+          "
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Push
+        run: |
+          tag="$IMAGE:${{ needs.build.outputs.version }}-${{ matrix.arch }}"
+          docker tag tweetcapture "$tag"
+          docker push "$tag"
+
+  docker-manifest:
+    needs: [build, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish the multi-arch tags
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          docker buildx imagetools create \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:latest" \
+            "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
