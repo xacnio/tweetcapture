@@ -296,7 +296,8 @@ class TweetCapture:
         # X re-renders parts of the page while it hydrates (e.g. when the
         # replies arrive) and that drops our markers, even mid-screenshot. So
         # check that the selected tweets are still in place after taking it.
-        for _ in range(4):
+        for attempt in range(4):
+            last = attempt == 3
             result, box = await self._isolate(page, options)
             clip = {
                 "x": box["x"],
@@ -305,14 +306,14 @@ class TweetCapture:
                 "height": min(box["height"], MAX_CAPTURE_HEIGHT),
             }
             png = await page.screenshot(clip=clip, full_page=True, animations="disabled", caret="hide", type="png")
-            if await page.evaluate("() => window.__tweetcapture.bounds()") == box:
+            if await page.evaluate("() => window.__tweetcapture.bounds()") == box and (last or not box["pending"]):
                 return png
             await page.wait_for_timeout(250)
         raise TweetCaptureError("Tweet could not be isolated on the page (X kept re-rendering it)")
 
     async def _isolate(self, page, options):
         """Hide everything but the selected tweets and return their bounds."""
-        for _ in range(3):
+        for attempt in range(3):
             result = await page.evaluate("opts => window.__tweetcapture.prepare(opts)", options)
             if not result.get("ok"):
                 raise TweetNotFoundError(result.get("error") or "Tweets not found")
@@ -327,7 +328,10 @@ class TweetCapture:
             await page.evaluate("ms => window.__tweetcapture.waitForImages(ms)", int(self.wait_time * 1000))
             box = await page.evaluate("() => window.__tweetcapture.bounds()")
             if box and box["count"] == result["count"]:
-                return result, box
+                # A video mounted after prepare() is frozen on the next round.
+                if not box["pending"] or attempt == 2:
+                    return result, box
+                continue
         raise TweetCaptureError("Tweet could not be isolated on the page (X may have changed its layout)")
 
     async def _wait_for_thread(self, page, options):

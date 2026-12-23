@@ -393,7 +393,11 @@
       bottom = Math.max(bottom, r.bottom);
     }
     if (!isFinite(top)) return null;
-    return { x: left + scrollX, y: top + scrollY, width: right - left, height: bottom - top, count: els.length };
+    // Videos X (re)mounted after prepare() still show the player overlays.
+    const pending =
+      [...document.querySelectorAll(`[${KEEP}] video:not([data-tc-frozen])`)].filter((v) => !isHidden(v)).length +
+      els.reduce((n, el) => n + videoThumbs(el).length, 0);
+    return { x: left + scrollX, y: top + scrollY, width: right - left, height: bottom - top, count: els.length, pending };
   }
 
   // Resolve once every visible image of the selected tweets has loaded.
