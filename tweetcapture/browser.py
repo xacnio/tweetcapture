@@ -98,6 +98,24 @@ async def new_context(browser: Browser, scale=1.0, lang=None, cookies=None, time
     return context
 
 
+# Requests that never end up in the screenshot: video streams (the poster
+# frame is shown instead), telemetry and the third-party login widgets.
+BLOCKED_URLS = [
+    "*://video.twimg.com/*",
+    "*.m3u8*",
+    "*.m4s*",
+    "*://x.com/i/api/1.1/jot/*",
+    "*://api.x.com/1.1/jot/*",
+    "*://x.com/i/jot*",
+    "*://accounts.google.com/*",
+    "*://appleid.cdn-apple.com/*",
+    "*://www.googletagmanager.com/*",
+    "*://www.google-analytics.com/*",
+    "*://ads-twitter.com/*",
+    "*://static.ads-twitter.com/*",
+]
+
+
 async def new_page(context: BrowserContext, browser: Browser, init_script: str) -> Page:
     page = await context.new_page()
     user_agent = await page.evaluate("navigator.userAgent")
@@ -105,5 +123,7 @@ async def new_page(context: BrowserContext, browser: Browser, init_script: str) 
     override = _user_agent_override(user_agent, browser.version)
     override["acceptLanguage"] = await page.evaluate("navigator.languages.join(',')")
     await session.send("Emulation.setUserAgentOverride", override)
+    await session.send("Network.enable")
+    await session.send("Network.setBlockedURLs", {"urls": BLOCKED_URLS})
     await page.add_init_script(script=init_script)
     return page

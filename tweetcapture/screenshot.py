@@ -1,3 +1,4 @@
+import asyncio
 import io
 import time
 import warnings
@@ -82,6 +83,7 @@ class TweetCapture:
         self.chrome_opts = []
         self._playwright = None
         self._browser = None
+        self._contexts = {}  # reusable browser contexts of the shared browser
         self._debug_index = 1
         self.set_night_mode(night_mode)
         self.set_mode(mode)
@@ -124,6 +126,12 @@ class TweetCapture:
             raise TweetCaptureError(_launch_error(err)) from err
 
     async def close(self):
+        contexts, self._contexts = self._contexts, {}
+        for context in contexts.values():
+            try:
+                await (await context).close()
+            except Exception:
+                pass
         if self._browser is not None:
             try:
                 await self._browser.close()
@@ -183,7 +191,7 @@ class TweetCapture:
 
         cookies = [{"name": "night_mode", "value": THEME_COOKIE[night_mode]}] + list(self.cookies or [])
         if self._browser is not None and self._browser.is_connected():
-            png = await self._capture_with(self._browser, page_url, options, night_mode, scale, cookies)
+            png = await self._capture_shared(page_url, options, night_mode, scale, cookies)
         else:
             # Not started explicitly: use a private browser for this call only.
             playwright = await _start_playwright()
@@ -204,17 +212,46 @@ class TweetCapture:
         return path
 
     async def _capture_with(self, browser, page_url, options, night_mode, scale, cookies):
+        context = await self._new_context(browser, scale, cookies)
         try:
-            context = await new_context(browser, scale=scale, lang=self.lang, cookies=cookies, timezone=self.timezone)
+            return await self._capture_in(context, browser, page_url, options, night_mode)
+        finally:
+            await context.close()
+
+    async def _capture_shared(self, page_url, options, night_mode, scale, cookies):
+        # Screenshots with the same settings share a browser context, so X's
+        # scripts come from the HTTP cache after the first one.
+        key = (scale, self.lang, self.timezone, repr(cookies))
+        task = self._contexts.get(key)
+        if task is None:
+            task = asyncio.ensure_future(self._new_context(self._browser, scale, cookies))
+            self._contexts[key] = task
+        try:
+            context = await task
+        except BaseException:
+            self._contexts.pop(key, None)
+            raise
+        return await self._capture_in(context, self._browser, page_url, options, night_mode)
+
+    async def _new_context(self, browser, scale, cookies):
+        try:
+            return await new_context(browser, scale=scale, lang=self.lang, cookies=cookies, timezone=self.timezone)
         except PlaywrightError as err:
             raise TweetCaptureError(f"Browser context could not be created: {_first_line(err)}") from err
+
+    async def _capture_in(self, context, browser, page_url, options, night_mode):
+        page = None
         try:
             page = await new_page(context, browser, PAGE_SCRIPT)
             return await self._capture(page, page_url, options, night_mode)
         except PlaywrightError as err:
             raise TweetCaptureError(f"Screenshot failed: {_first_line(err)}") from err
         finally:
-            await context.close()
+            if page is not None:
+                try:
+                    await page.close()
+                except PlaywrightError:
+                    pass
 
     async def _capture(self, page, url, options, night_mode):
         try:
@@ -229,7 +266,7 @@ class TweetCapture:
                 "id => !!window.__tweetcapture && !!window.__tweetcapture.findFocal(id)",
                 arg=options["statusId"],
                 timeout=TWEET_TIMEOUT,
-                polling=250,
+                polling="raf",
             )
         except PlaywrightError as err:
             message = ""
@@ -252,7 +289,7 @@ class TweetCapture:
         if night_mode == 1:
             options = dict(options, css=DIM_CSS)
         try:
-            await page.wait_for_load_state("load", timeout=10_000)
+            await page.wait_for_load_state("load", timeout=3_000)
         except PlaywrightError:
             pass
 
@@ -266,13 +303,12 @@ class TweetCapture:
             await page.evaluate("() => window.scrollTo(0, 0)")
             box = await page.evaluate("() => window.__tweetcapture.bounds()")
             if not box:
-                await page.wait_for_timeout(500)
+                await page.wait_for_timeout(250)
                 continue
             # Grow the viewport so the whole thread is laid out and lazy images load.
             height = min(MAX_CAPTURE_HEIGHT, max(VIEWPORT_HEIGHT, ceil(box["y"] + box["height"]) + 50))
             await page.set_viewport_size({"width": page.viewport_size["width"], "height": height})
             await page.evaluate("ms => window.__tweetcapture.waitForImages(ms)", int(self.wait_time * 1000))
-            await page.wait_for_timeout(250)
             box = await page.evaluate("() => window.__tweetcapture.bounds()")
             if box and box["count"] == result["count"]:
                 break
@@ -291,7 +327,6 @@ class TweetCapture:
     async def _wait_for_thread(self, page, options):
         """Give parent tweets and replies a moment to load when they are requested."""
         if not options["showParents"] and options["mentions"] <= 0:
-            await page.wait_for_timeout(500)
             return
         deadline = time.monotonic() + self.wait_time
         last, stable_since = None, time.monotonic()

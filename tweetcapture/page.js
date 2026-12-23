@@ -374,7 +374,16 @@
     const timer = new Promise((res) => setTimeout(res, timeoutMs));
     await Promise.race([Promise.all(imgs.map(one)), timer]);
     if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, timer]);
+    await frames(2);
     return imgs.filter((img) => !(img.complete && img.naturalWidth)).length;
+  }
+
+  // Resolve after n rendered frames (layout and paint are up to date).
+  function frames(n) {
+    return new Promise((resolve) => {
+      const step = () => (--n <= 0 ? resolve() : requestAnimationFrame(step));
+      requestAnimationFrame(step);
+    });
   }
 
   // Text of the page's main area, used to explain why a tweet was not found.
@@ -383,5 +392,5 @@
     return main ? main.innerText.trim().slice(0, 300) : "";
   }
 
-  window.__tweetcapture = { findTweets, findFocal, prepare, bounds, waitForImages, pageMessage };
+  window.__tweetcapture = { findTweets, findFocal, prepare, bounds, waitForImages, frames, pageMessage };
 })();
