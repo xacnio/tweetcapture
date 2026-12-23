@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tweet-capture"
+dynamic = ["version", "dependencies"]
+description = "Take a tweet screenshot"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Alperen Çetin", email = "xacnio@pm.me" }]
+requires-python = ">=3.9"
+keywords = ["tweet", "screenshot", "twitter", "x"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Operating System :: OS Independent",
+    "Topic :: Multimedia :: Graphics :: Capture :: Screen Capture",
+]
+
+[project.urls]
+Homepage = "https://github.com/Xacnio/tweetcapture"
+Issues = "https://github.com/Xacnio/tweetcapture/issues"
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+tweetcapture = "tweetcapture.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "tweetcapture.__version__" }
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+include = ["tweetcapture*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+tweetcapture = ["page.js"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["live: hits x.com (opt-in with TWEETCAPTURE_LIVE=1)"]
