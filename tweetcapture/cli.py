@@ -2,7 +2,7 @@ import argparse
 import os
 import sys
 import traceback
-from asyncio import run
+from asyncio import Semaphore, gather, run
 
 from tweetcapture import TweetCapture, __version__
 from tweetcapture.utils.utils import get_tweet_file_name, is_valid_tweet_url
@@ -40,6 +40,7 @@ def parse_args(argv=None):
     parser.add_argument('-d', '--debug', dest='debug', action='store_true', help="Debug mode")
     parser.add_argument('--gui', dest='gui', action='store_true', help="GUI mode, open browser window")
     parser.add_argument('--cookies', type=str, help="Set cookies cookie1=value1;cookie2=value2", default="")
+    parser.add_argument('-j', '--jobs', type=int, default=4, help="How many tweets to capture at the same time (default 4)")
     parser.add_argument('-v', '--version', action='version', version=f"%(prog)s {__version__}")
     parser.set_defaults(show_parent_limit=-1, show_parent_tweets=False, overwrite=False, debug=False, gui=False, hide_tweet_photos=False, hide_tweet_videos=False, hide_tweet_gifs=False, hide_tweet_quotes=False, hide_tweet_link_previews=False, hide_all_tweet_medias=False, show_share=False, hide_bookmark=False)
 
@@ -92,21 +93,27 @@ def output_paths(urls, output, many=None):
     return paths
 
 
-async def capture_all(tweet, urls, paths, debug=False):
-    failures = 0
-    async with tweet:
-        for url, path in zip(urls, paths):
+async def capture_all(tweet, urls, paths, debug=False, jobs=4):
+    # Tweets share one browser and are captured in parallel tabs.
+    limit = Semaphore(max(1, jobs))
+
+    async def capture(url, path):
+        async with limit:
             try:
                 filename = await tweet.screenshot(url, path)
                 print(f"Screenshot is saved: {filename}")
+                return 0
             except Exception as error:
-                failures += 1
                 prefix = f"{url}: " if len(urls) > 1 else ""
                 if debug:
                     traceback.print_exc()
                 else:
                     print(f"{prefix}{error}", file=sys.stderr)
-    return failures
+                return 1
+
+    async with tweet:
+        results = await gather(*(capture(url, path) for url, path in zip(urls, paths)))
+    return sum(results)
 
 
 def main(argv=None):
@@ -122,7 +129,7 @@ def main(argv=None):
         os.makedirs(args.output, exist_ok=True)
     paths = output_paths(urls, args.output, many=len(args.url) > 1)
     try:
-        failures = run(capture_all(tweet, urls, paths, args.debug)) + len(invalid)
+        failures = run(capture_all(tweet, urls, paths, args.debug, args.jobs)) + len(invalid)
     except Exception as error:
         if args.debug:
             traceback.print_exc()

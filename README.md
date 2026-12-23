@@ -36,6 +36,7 @@ tweetcapture -h
 | `-hp`, `-hv`, `-hg`, `-hq`, `-hlp`, `-ha` | Hide photos, videos, gifs, quotes, link previews, all media |
 | `-ss` | Show the share button (hidden by default) |
 | `-hb` | Hide the bookmark button |
+| `-j`, `--jobs` | How many of several URLs to capture at the same time (default 4) |
 | `--lang`, `--timezone` | Language of X's interface, time zone of the timestamp |
 | `--cookies` | Cookies, e.g. `auth_token=...` (or the `AUTH_TOKEN` environment variable) |
 | `--proxy` | Proxy server (`http://host:port`, `socks5://host:port`) |
@@ -102,6 +103,7 @@ docker run --rm -v "%cd%:/app" xacnio/tweetcapture https://x.com/elonmusk/status
 ```
 
 - Every option works the same way, e.g. add `-h` for help or `-n 2 -s 2` after the image name.
+- Pass several URLs to one `docker run`: they share one browser and are captured in parallel, which is much faster than starting a container per tweet.
 - `--user` keeps the files owned by you on Linux. Add `-e TZ=Europe/Istanbul` to set the time zone of the timestamp (UTC by default).
 
 Build it yourself with `docker build -t tweetcapture .`

@@ -144,6 +144,8 @@ def test_cli_build_capture():
     assert tc.hide_photos and tc.hide_quotes and not tc.hide_videos
     assert not tc.hide_share and not tc.hide_bookmark
     assert cli.build_capture(cli.parse_args(["https://x.com/a/status/1"])).hide_share
+    assert cli.parse_args(["https://x.com/a/status/1"]).jobs == 4
+    assert cli.parse_args(["https://x.com/a/status/1", "-j", "2"]).jobs == 2
     assert tc.lang == "tr" and tc.cookies == [{"name": "auth_token", "value": "a"}]
 
 
