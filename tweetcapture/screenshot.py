@@ -76,7 +76,7 @@ class TweetCapture:
     hide_videos = False
     hide_gifs = False
     hide_quotes = False
-    hide_share = False
+    hide_share = True  # X added it later; hidden like before 0.3.0
     hide_bookmark = False
 
     def __init__(self, mode=3, night_mode=0, test=False, show_parent_tweets=False, parent_tweets_limit=0, show_mentions_count=0, overwrite=False, radius=15, scale=1.0):

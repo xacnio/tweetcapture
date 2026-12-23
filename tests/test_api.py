@@ -18,7 +18,8 @@ def test_defaults_match_previous_versions():
     assert (tc.mode, tc.night_mode, tc.radius, tc.scale, tc.wait_time) == (3, 0, 15, 1.0, 5)
     assert tc.show_parent_tweets is False and tc.show_mentions_count == 0 and tc.overwrite is False
     assert not any([tc.hide_photos, tc.hide_videos, tc.hide_gifs, tc.hide_quotes, tc.hide_link_previews])
-    assert not any([tc.hide_share, tc.hide_bookmark])
+    # The share button did not exist before 0.3.0, so it stays hidden.
+    assert tc.hide_share is True and tc.hide_bookmark is False
 
 
 def test_positional_constructor_arguments():
@@ -45,8 +46,8 @@ def test_setters():
     assert all([tc.hide_photos, tc.hide_videos, tc.hide_gifs, tc.hide_quotes, tc.hide_link_previews])
     tc.hide_media(photos=False)
     assert tc.hide_photos is False and tc.hide_videos is True
-    tc.hide_buttons(share=True)
-    assert tc.hide_share is True and tc.hide_bookmark is False
+    tc.hide_buttons(share=False, bookmark=True)
+    assert tc.hide_share is False and tc.hide_bookmark is True
     tc.set_cookies("nope")
     assert tc.cookies is None
     tc.set_cookies([{"name": "auth_token", "value": "x"}])
@@ -131,12 +132,13 @@ def test_cli_parse_cookies():
 
 
 def test_cli_build_capture():
-    args = cli.parse_args(["https://x.com/elonmusk/status/1585841080431321088", "-m", "1", "-n", "2", "-r", "0", "-s", "2", "-sp", "-spl", "2", "-sm", "3", "-hp", "-hq", "-hs", "--lang", "tr", "--cookies", "auth_token=a", "--overwrite"])
+    args = cli.parse_args(["https://x.com/elonmusk/status/1585841080431321088", "-m", "1", "-n", "2", "-r", "0", "-s", "2", "-sp", "-spl", "2", "-sm", "3", "-hp", "-hq", "-ss", "--lang", "tr", "--cookies", "auth_token=a", "--overwrite"])
     tc = cli.build_capture(args)
     assert (tc.mode, tc.night_mode, tc.radius, tc.scale) == (1, 2, 0, 2.0)
     assert (tc.show_parent_tweets, tc.parent_tweets_limit, tc.show_mentions_count, tc.overwrite) == (True, 2, 3, True)
     assert tc.hide_photos and tc.hide_quotes and not tc.hide_videos
-    assert tc.hide_share and not tc.hide_bookmark
+    assert not tc.hide_share and not tc.hide_bookmark
+    assert cli.build_capture(cli.parse_args(["https://x.com/a/status/1"])).hide_share
     assert tc.lang == "tr" and tc.cookies == [{"name": "auth_token", "value": "a"}]
 
 

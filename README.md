@@ -34,7 +34,8 @@ tweetcapture -h
 | `-sp`, `-spl` | Show parent tweets, limit their count |
 | `-sm N` | Show the first N mentions (replies) |
 | `-hp`, `-hv`, `-hg`, `-hq`, `-hlp`, `-ha` | Hide photos, videos, gifs, quotes, link previews, all media |
-| `-hs`, `-hb` | Hide the share / bookmark button |
+| `-ss` | Show the share button (hidden by default) |
+| `-hb` | Hide the bookmark button |
 | `--lang`, `--timezone` | Language of X's interface, time zone of the timestamp |
 | `--cookies` | Cookies, e.g. `auth_token=...` (or the `AUTH_TOKEN` environment variable) |
 | `--proxy` | Proxy server (`http://host:port`, `socks5://host:port`) |
@@ -76,8 +77,10 @@ The public API is unchanged: the `TweetCapture` constructor, `screenshot()` and 
   `set_chromedriver_path()` and `--chromedriver` are accepted but ignored; use `set_browser_path()` / `--browser` to pick a binary.
 - Python 3.9+ is required (use `tweet-capture==0.2.5` on older versions).
 - X removed its "Dim" theme; `night_mode=1` is emulated on top of the dark theme.
-- X merged the counters into the action bar, so modes 2 and 3 now look the same.
+- X merged the counters into the action bar; mode 2 hides the view count, mode 3 shows it.
+- X added a share button to the action bar. It is hidden by default like before; show it with `hide_buttons(share=False)` / `-ss`.
 - `scale` renders at a higher device pixel ratio (sharper text) and `radius` is scaled with it.
+- `.webp` output is saved lossless.
 - New: several URLs on the command line, `hide_buttons(share=, bookmark=)`, `set_timezone()`, `set_proxy()`, `async with TweetCapture()`.
 
 ## Docker Usage
