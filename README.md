@@ -36,6 +36,7 @@ tweetcapture -h
 | `-hp`, `-hv`, `-hg`, `-hq`, `-hlp`, `-ha` | Hide photos, videos, gifs, quotes, link previews, all media |
 | `-ss` | Show the share button (hidden by default) |
 | `-hb` | Hide the bookmark button |
+| `-kt` | With cookies, keep X's automatic translation (the original text is captured by default) |
 | `-j`, `--jobs` | How many of several URLs to capture at the same time (default 4) |
 | `--lang`, `--timezone` | Language of X's interface, time zone of the timestamp |
 | `--cookies` | Cookies, e.g. `auth_token=...` (or the `AUTH_TOKEN` environment variable) |

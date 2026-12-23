@@ -34,6 +34,7 @@ def parse_args(argv=None):
     parser.add_argument('-hlp', '--hide-link-previews', dest='hide_tweet_link_previews', action='store_true', help="Hide tweet link previews")
     parser.add_argument('-ha', '--hide-all', dest='hide_all_tweet_medias', action='store_true', help="Hide all tweet medias")
     parser.add_argument('-ss', '--show-share', dest='show_share', action='store_true', help="Show the share button (hidden by default)")
+    parser.add_argument('-kt', '--keep-translation', dest='keep_translation', action='store_true', help="Logged in (cookies): keep X's automatic translation instead of the original text")
     parser.add_argument('-hb', '--hide-bookmark', dest='hide_bookmark', action='store_true', help="Hide the bookmark button")
 
     parser.add_argument('--overwrite', dest='overwrite', action='store_true', help="Overwrite output file if exists")
@@ -42,7 +43,7 @@ def parse_args(argv=None):
     parser.add_argument('--cookies', type=str, help="Set cookies cookie1=value1;cookie2=value2", default="")
     parser.add_argument('-j', '--jobs', type=int, default=4, help="How many tweets to capture at the same time (default 4)")
     parser.add_argument('-v', '--version', action='version', version=f"%(prog)s {__version__}")
-    parser.set_defaults(show_parent_limit=-1, show_parent_tweets=False, overwrite=False, debug=False, gui=False, hide_tweet_photos=False, hide_tweet_videos=False, hide_tweet_gifs=False, hide_tweet_quotes=False, hide_tweet_link_previews=False, hide_all_tweet_medias=False, show_share=False, hide_bookmark=False)
+    parser.set_defaults(show_parent_limit=-1, show_parent_tweets=False, overwrite=False, debug=False, gui=False, hide_tweet_photos=False, hide_tweet_videos=False, hide_tweet_gifs=False, hide_tweet_quotes=False, hide_tweet_link_previews=False, hide_all_tweet_medias=False, show_share=False, hide_bookmark=False, keep_translation=False)
 
     return parser.parse_args(argv)
 
@@ -65,6 +66,7 @@ def build_capture(args):
     else:
         tweet.hide_media(args.hide_tweet_link_previews, args.hide_tweet_photos, args.hide_tweet_videos, args.hide_tweet_gifs, args.hide_tweet_quotes)
     tweet.hide_buttons(share=not args.show_share, bookmark=args.hide_bookmark)
+    tweet.set_keep_translation(args.keep_translation)
     tweet.set_gui(args.gui)
     if len(args.chromedriver) > 0:
         print("Warning: --chromedriver is no longer needed and is ignored. Use --browser to choose a Chrome binary.", file=sys.stderr)

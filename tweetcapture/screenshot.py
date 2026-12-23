@@ -78,6 +78,7 @@ class TweetCapture:
     hide_quotes = False
     hide_share = True  # X added it later; hidden like before 0.3.0
     hide_bookmark = False
+    keep_translation = False  # logged in: keep X's automatic translation
 
     def __init__(self, mode=3, night_mode=0, test=False, show_parent_tweets=False, parent_tweets_limit=0, show_mentions_count=0, overwrite=False, radius=15, scale=1.0):
         self.chrome_opts = []
@@ -183,6 +184,7 @@ class TweetCapture:
                 "share": self.hide_share,
                 "bookmark": self.hide_bookmark,
             },
+            "keepTranslation": bool(self.keep_translation),
         }
 
         page_url = f"https://x.com/{username or 'i/web'}/status/{status_id}"
@@ -423,6 +425,11 @@ class TweetCapture:
         if videos is not None: self.hide_videos = videos
         if gifs is not None: self.hide_gifs = gifs
         if quotes is not None: self.hide_quotes = quotes
+
+    def set_keep_translation(self, keep=True):
+        """When logged in, X translates tweets into the account's language.
+        By default the original text is captured; keep the translation instead."""
+        self.keep_translation = bool(keep)
 
     def hide_buttons(self, share=None, bookmark=None):
         """Hide the share and/or bookmark buttons of the action bar."""
