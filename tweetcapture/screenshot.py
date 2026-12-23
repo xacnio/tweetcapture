@@ -459,6 +459,9 @@ def _save_image(image, path, background):
         remove(path)
     if ext in (".jpg", ".jpeg"):
         image.save(path, quality=95)
+    elif ext == ".webp":
+        # Lossy WebP blurs text; lossless is still smaller than PNG.
+        image.save(path, format="WEBP", lossless=True, method=6)
     elif ext in ("", ".png") or ext not in Image.registered_extensions():
         image.save(path, format="PNG")
     else:

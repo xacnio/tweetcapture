@@ -91,6 +91,11 @@ def test_save_image_formats(tmp_path):
     _save_image(im.copy(), str(tmp_path / "a.png"), (0, 0, 0))
     assert Image.open(tmp_path / "a.png").mode == "RGBA"
     _save_image(im.copy(), str(tmp_path / "a.jpg"), (21, 32, 43))
+    text = Image.effect_noise((10, 10), 80).convert("RGBA")
+    _save_image(text.copy(), str(tmp_path / "a.webp"), (21, 32, 43))
+    webp = Image.open(tmp_path / "a.webp")
+    assert webp.format == "WEBP"
+    assert list(webp.convert("RGBA").getdata()) == list(text.getdata())  # lossless
     jpg = Image.open(tmp_path / "a.jpg")
     assert jpg.mode == "RGB"
     assert all(abs(a - b) < 8 for a, b in zip(jpg.getpixel((5, 5)), (21, 32, 43)))
