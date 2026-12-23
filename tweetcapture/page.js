@@ -214,6 +214,14 @@
     if (h.share) actions.push('[data-engagement-action="share"]');
     if (h.bookmark) actions.push('[data-engagement-action="bookmark"]');
     if (actions.length) for (const el of bar.querySelectorAll(actions.join(","))) hideCollapsing(el, bar);
+    // On some tweets (e.g. subscriber-only ones) the share button is a plain
+    // button without data-engagement-action: the only unmarked button besides
+    // Grok's.
+    if (h.share) {
+      for (const b of bar.querySelectorAll("button")) {
+        if (!b.closest("[data-engagement-action]") && !b.querySelector('svg[data-icon*="grok"]')) hideCollapsing(b, bar);
+      }
+    }
     // Grok's "Explain this post" button (logged in).
     for (const icon of bar.querySelectorAll('svg[data-icon*="grok"]')) {
       const button = icon.closest("button");
