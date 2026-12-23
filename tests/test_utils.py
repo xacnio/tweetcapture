@@ -66,6 +66,15 @@ def test_add_corners():
     assert im.getpixel((50, 0))[3] == 255
 
 
+def test_add_corners_is_anti_aliased():
+    im = add_corners(Image.new("RGB", (200, 100), (255, 255, 255)), 30)
+    corner = [im.getpixel((x, y))[3] for x in range(30) for y in range(30)]
+    partial = [a for a in corner if 0 < a < 255]
+    assert len(partial) >= 30  # soft edge pixels along the arc, not a hard 0/255 step
+    row = [im.getpixel((x, 10))[3] for x in range(30)]
+    assert row == sorted(row)
+
+
 def test_add_corners_large_radius_is_clamped():
     im = add_corners(Image.new("RGB", (40, 20), (0, 0, 0)), 500)
     assert im.size == (40, 20)

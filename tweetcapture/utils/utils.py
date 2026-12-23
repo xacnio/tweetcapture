@@ -2,7 +2,7 @@ import base64
 import os
 import re
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 TWEET_URL_RE = re.compile(
     r"^https?://([A-Za-z0-9.-]+)?(twitter\.com|x\.com)/(?:#!/)?(?:i/web|(\w+))/status(es)?/(\d+)",
@@ -69,13 +69,15 @@ def image_base64(filename):
 
 
 def add_corners(im, rad):
-    """Round the corners of an image (adds an alpha channel)."""
+    """Round the corners of an image (adds an alpha channel). The corners are anti-aliased."""
     rad = int(min(rad, im.size[0] // 2, im.size[1] // 2))
     if rad <= 0:
         return im
-    circle = Image.new("L", (rad * 2, rad * 2), 0)
-    draw = ImageDraw.Draw(circle)
-    draw.ellipse((0, 0, rad * 2 - 1, rad * 2 - 1), fill=255)
+    # Draw the quarter circles 4x larger and scale them down for smooth edges.
+    factor = 4
+    big = Image.new("L", (rad * 2 * factor, rad * 2 * factor), 0)
+    ImageDraw.Draw(big).ellipse((0, 0, rad * 2 * factor - 1, rad * 2 * factor - 1), fill=255)
+    circle = big.resize((rad * 2, rad * 2), Image.BOX)
     alpha = Image.new("L", im.size, 255)
     w, h = im.size
     alpha.paste(circle.crop((0, 0, rad, rad)), (0, 0))
@@ -83,6 +85,6 @@ def add_corners(im, rad):
     alpha.paste(circle.crop((rad, 0, rad * 2, rad)), (w - rad, 0))
     alpha.paste(circle.crop((rad, rad, rad * 2, rad * 2)), (w - rad, h - rad))
     if im.mode == "RGBA":
-        alpha = Image.composite(im.getchannel("A"), Image.new("L", im.size, 0), alpha)
+        alpha = ImageChops.multiply(alpha, im.getchannel("A"))
     im.putalpha(alpha)
     return im
